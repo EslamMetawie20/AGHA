@@ -1,0 +1,444 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  MEMBER
+  COACH
+  ADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum Goal {
+  WEIGHT_LOSS
+  MUSCLE_GAIN
+  STRENGTH
+  ENDURANCE
+  GENERAL_FITNESS
+}
+
+enum ExperienceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum Equipment {
+  NONE
+  HOME_GYM
+  FULL_GYM
+}
+
+enum Language {
+  ARABIC
+  ENGLISH
+  GERMAN
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  password          String?   // Nullable for OAuth users
+  name              String
+  avatar            String?
+  role              UserRole  @default(MEMBER)
+  language          Language  @default(ENGLISH)
+  theme             String    @default("light") // "light" or "dark"
+  isActive          Boolean   @default(true)
+  emailVerified     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  // OAuth
+  accounts          Account[]
+  sessions          Session[]
+  
+  // Member specific fields
+  height            Float?
+  weight            Float?
+  dateOfBirth       DateTime?
+  gender            Gender?
+  goal              Goal?
+  experienceLevel   ExperienceLevel?
+  availableDays     Json? // Array of days: ["monday", "tuesday", ...]
+  equipment         Equipment?
+  preferredFoods    Json? // Array of food preferences
+  
+  // Relations
+  memberPrograms    MemberProgram[]
+  progressLogs      ProgressLog[]
+  coachNotes        CoachNote[] @relation("CoachNotes")
+  clientNotes       CoachNote[] @relation("ClientNotes") 
+  meetingsAsCoach   Meeting[] @relation("CoachMeetings")
+  meetingsAsMember  Meeting[] @relation("MemberMeetings")
+  courses           Course[] @relation("CourseAuthor")
+  challengeEnrollments ChallengeEnrollment[]
+  communityPosts    CommunityPost[]
+  communityComments CommunityComment[]
+  badges            UserBadge[]
+  auditLogs         AuditLog[]
+  
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Course {
+  id          String   @id @default(cuid())
+  title       String
+  description String?  @db.Text
+  thumbnail   String?
+  authorId    String
+  isPublished Boolean  @default(false)
+  language    Language @default(ENGLISH)
+  tags        Json?    // Array of tags
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  author   User     @relation("CourseAuthor", fields: [authorId], references: [id])
+  lessons  Lesson[]
+  memberPrograms MemberProgram[]
+  
+  @@map("courses")
+}
+
+model Lesson {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String?  @db.Text
+  videoId     String?  // External video provider ID
+  videoProvider String? // "youtube", "vimeo", etc.
+  duration    Int?     // Duration in minutes
+  order       Int
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  course    Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  progress  LessonProgress[]
+  
+  @@map("lessons")
+}
+
+model WorkoutTemplate {
+  id              String          @id @default(cuid())
+  name            String
+  description     String?         @db.Text
+  goal            Goal
+  experienceLevel ExperienceLevel
+  equipment       Equipment
+  duration        Int             // Duration in minutes
+  exercises       Json            // Array of exercise objects
+  tags            Json?           // Array of tags
+  isApproved      Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  memberPrograms  MemberProgram[]
+  
+  @@map("workout_templates")
+}
+
+model NutritionTemplate {
+  id              String          @id @default(cuid())
+  name            String
+  description     String?         @db.Text
+  goal            Goal
+  calories        Int
+  protein         Float
+  carbs           Float
+  fat             Float
+  meals           Json            // Array of meal objects
+  tags            Json?           // Array of tags
+  isApproved      Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  memberPrograms  MemberProgram[]
+  
+  @@map("nutrition_templates")
+}
+
+model MemberProgram {
+  id                  String             @id @default(cuid())
+  userId              String
+  courseId            String?
+  workoutTemplateId   String?
+  nutritionTemplateId String?
+  startDate           DateTime           @default(now())
+  isActive            Boolean            @default(true)
+  customNotes         String?            @db.Text
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  
+  user               User               @relation(fields: [userId], references: [id])
+  course             Course?            @relation(fields: [courseId], references: [id])
+  workoutTemplate    WorkoutTemplate?   @relation(fields: [workoutTemplateId], references: [id])
+  nutritionTemplate  NutritionTemplate? @relation(fields: [nutritionTemplateId], references: [id])
+  
+  @@map("member_programs")
+}
+
+model LessonProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  lessonId    String
+  isCompleted Boolean  @default(false)
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  user   User   @relation(fields: [userId], references: [id])
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, lessonId])
+  @@map("lesson_progress")
+}
+
+model ProgressLog {
+  id        String   @id @default(cuid())
+  userId    String
+  weight    Float?
+  photos    Json?    // Array of photo URLs
+  notes     String?  @db.Text
+  date      DateTime @default(now())
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id])
+  
+  @@map("progress_logs")
+}
+
+model CoachNote {
+  id       String   @id @default(cuid())
+  coachId  String
+  clientId String
+  content  String   @db.Text
+  isPrivate Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  coach  User @relation("CoachNotes", fields: [coachId], references: [id])
+  client User @relation("ClientNotes", fields: [clientId], references: [id])
+  
+  @@map("coach_notes")
+}
+
+model Meeting {
+  id              String        @id @default(cuid())
+  coachId         String
+  memberId        String
+  title           String
+  description     String?       @db.Text
+  startTime       DateTime
+  endTime         DateTime
+  timeZone        String        @default("UTC")
+  status          MeetingStatus @default(SCHEDULED)
+  googleEventId   String?       @unique
+  meetLink        String?
+  notes           String?       @db.Text
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  coach  User @relation("CoachMeetings", fields: [coachId], references: [id])
+  member User @relation("MemberMeetings", fields: [memberId], references: [id])
+  
+  @@map("meetings")
+}
+
+model Challenge {
+  id          String   @id @default(cuid())
+  title       String
+  description String?  @db.Text
+  startDate   DateTime
+  endDate     DateTime
+  rules       Json     // Challenge rules and requirements
+  rewards     Json     // Badge/point rewards
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  enrollments ChallengeEnrollment[]
+  
+  @@map("challenges")
+}
+
+model ChallengeEnrollment {
+  id          String   @id @default(cuid())
+  userId      String
+  challengeId String
+  points      Int      @default(0)
+  isCompleted Boolean  @default(false)
+  enrolledAt  DateTime @default(now())
+  
+  user      User      @relation(fields: [userId], references: [id])
+  challenge Challenge @relation(fields: [challengeId], references: [id])
+  
+  @@unique([userId, challengeId])
+  @@map("challenge_enrollments")
+}
+
+model Badge {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  icon        String?
+  category    String?
+  requirements Json    // Requirements to earn the badge
+  createdAt   DateTime @default(now())
+  
+  userBadges UserBadge[]
+  
+  @@map("badges")
+}
+
+model UserBadge {
+  id       String   @id @default(cuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime @default(now())
+  
+  user  User  @relation(fields: [userId], references: [id])
+  badge Badge @relation(fields: [badgeId], references: [id])
+  
+  @@unique([userId, badgeId])
+  @@map("user_badges")
+}
+
+model CommunityPost {
+  id           String            @id @default(cuid())
+  authorId     String
+  title        String
+  content      String            @db.Text
+  language     Language          @default(ENGLISH)
+  tags         Json?             // Array of tags
+  isHidden     Boolean           @default(false)
+  reportCount  Int               @default(0)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  
+  author   User              @relation(fields: [authorId], references: [id])
+  comments CommunityComment[]
+  
+  @@map("community_posts")
+}
+
+model CommunityComment {
+  id         String   @id @default(cuid())
+  postId     String
+  authorId   String
+  content    String   @db.Text
+  isHidden   Boolean  @default(false)
+  reportCount Int     @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  post   CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author User          @relation(fields: [authorId], references: [id])
+  
+  @@map("community_comments")
+}
+
+model AiKbEntry {
+  id        String   @id @default(cuid())
+  category  String
+  question  String
+  answer    String   @db.Text
+  language  Language @default(ENGLISH)
+  tags      Json?    // Array of tags
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("ai_kb_entries")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  resource  String
+  resourceId String?
+  details   Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id])
+  
+  @@map("audit_logs")
+}
+
+// Indexes for performance
+@@index([User.email])
+@@index([User.role])
+@@index([Course.authorId])
+@@index([Course.isPublished])
+@@index([Lesson.courseId])
+@@index([MemberProgram.userId])
+@@index([ProgressLog.userId])
+@@index([Meeting.coachId])
+@@index([Meeting.memberId])
+@@index([Meeting.startTime])
+@@index([CommunityPost.authorId])
+@@index([CommunityPost.language])
+@@index([AuditLog.userId])
+@@index([AuditLog.createdAt])
